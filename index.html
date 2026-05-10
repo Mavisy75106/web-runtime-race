@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, touch-enabled=true">
+<title>⚡ Web 執行環境速度競技場</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0a0a1a;--card:#12122a;--border:#1e1e3e;--text:#e0e0ff;--dim:#6a6a9a;--accent:#7c3aed;--bun:#f5c400;--node:#68a063;--deno:#000000;--deno-fill:#00d2ff}
+body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;min-height:100vh;overflow-x:hidden}
+h1,h2,h3,h4{font-weight:700}
+#app{max-width:900px;margin:0 auto;padding:16px}
+header{text-align:center;padding:20px 0 16px}
+header h1{font-size:1.6em;background:linear-gradient(135deg,#7c3aed,#00d2ff,#f5c400);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+header p{color:var(--dim);font-size:.85em;margin-top:4px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px}
+.card h3{font-size:.95em;color:var(--dim);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select,input[type=number]{background:#0a0a1a;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 12px;font-size:.9em;min-width:120px;outline:none}
+select:focus,input:focus{border-color:var(--accent)}
+button{background:linear-gradient(135deg,#7c3aed,#5b21b6);color:#fff;border:none;border-radius:8px;padding:8px 18px;font-size:.9em;font-weight:600;cursor:pointer;transition:all .2s;white-space:nowrap}
+button:hover{transform:translateY(-1px);box-shadow:0 4px 15px rgba(124,58,237,.4)}
+button:active{transform:translateY(0)}
+button.secondary{background:#1e1e3e;border:1px solid var(--border)}
+button.secondary:hover{background:#2a2a4a}
+button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+#race-canvas{width:100%;border-radius:8px;display:block;background:#08081a}
+#leaderboard{display:grid;gap:6px}
+.lb-row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:#0a0a1a;font-size:.9em;transition:all .3s}
+.lb-row .rank{font-size:1.1em;width:28px;text-align:center}
+.lb-row .name{flex:1;font-weight:600}
+.lb-row .bar-wrap{flex:3;height:10px;background:#1a1a3a;border-radius:5px;overflow:hidden}
+.lb-row .bar{height:100%;border-radius:5px;transition:width .6s ease}
+.lb-row .time{font-family:monospace;color:var(--dim);min-width:60px;text-align:right}
+.lb-row.winner{border:1px solid var(--accent);box-shadow:0 0 12px rgba(124,58,237,.3)}
+.lb-row.winner .name{color:#fff}
+.stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{text-align:center;padding:10px;background:#0a0a1a;border-radius:8px}
+.stat .label{font-size:.75em;color:var(--dim);margin-bottom:4px}
+.stat .value{font-size:1.2em;font-weight:700;font-family:monospace}
+.legend{display:flex;gap:16px;justify-content:center;padding:8px 0;flex-wrap:wrap}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:.85em}
+.legend-dot{width:12px;height:12px;border-radius:50%}
+.info-bar{text-align:center;padding:8px;font-size:.8em;color:var(--dim)}
+.mode-toggle{display:flex;background:#0a0a1a;border-radius:8px;overflow:hidden;border:1px solid var(--border)}
+.mode-toggle button{border-radius:0;border:none;padding:6px 14px;font-size:.8em}
+.mode-toggle button.active{background:var(--accent)}
+.speed-display{font-family:monospace;font-size:1.1em;color:#fff;text-align:center;padding:4px}
+#result-overlay{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(10,10,26,.92);display:none;align-items:center;justify-content:center;z-index:100}
+#result-overlay.show{display:flex}
+#result-box{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:30px;text-align:center;max-width:380px;width:90%;animation:popIn .4s ease}
+@keyframes popIn{0%{transform:scale(.8);opacity:0}100%{transform:scale(1);opacity:1}}
+#result-box h2{font-size:1.4em;margin-bottom:12px}
+#result-box .winner-name{font-size:2em;margin:12px 0}
+#result-box .confetti{font-size:2em;margin:8px 0}
+footer{text-align:center;padding:16px;font-size:.75em;color:var(--dim)}
+@media(max-width:600px){.stats-grid{grid-template-columns:1fr}.controls{flex-direction:column;align-items:stretch}select,input{width:100%}header h1{font-size:1.3em}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>⚡ Web 執行環境速度競技場</h1>
+<p>Bun vs Node.js vs Deno 即時模擬競速 — 靈感來自 Bun Rust 重寫熱潮</p>
+</header>
+
+<div class="card">
+<h3>🏁 競賽控制</h3>
+<div class="controls">
+<select id="benchmark">
+<option value="startup">⚡ 啟動速度</option>
+<option value="io" selected>📁 I/O 處理</option>
+<option value="cpu">🧮 CPU 運算</option>
+<option value="http">🌐 HTTP 請求</option>
+<option value="crypto">🔐 加密解密</option>
+<option value="custom">🎯 自定義場景</option>
+</select>
+<input type="number" id="seed" value="42" min="1" max="9999" style="width:80px" title="隨機種子 (決定賽況)">
+<div class="mode-toggle">
+<button class="active" onclick="setMode(1)">1x</button>
+<button onclick="setMode(2)">2x</button>
+<button onclick="setMode(5)">5x</button>
+</div>
+<button id="btn-start" onclick="startRace()">🚀 開始競速</button>
+<button class="secondary" id="btn-replay" onclick="replayRace()" disabled>🔄 重賽</button>
+</div>
+</div>
+
+<div class="card">
+<h3>📺 競賽畫面</h3>
+<div class="speed-display" id="speed-display">準備就緒 — 選擇參數後按下「開始競速」</div>
+<canvas id="race-canvas" height="280"></canvas>
+</div>
+
+<div class="card">
+<h3>🏆 即時排名</h3>
+<div id="leaderboard"></div>
+</div>
+
+<div class="card">
+<h3>📊 統計面板</h3>
+<div class="stats-grid">
+<div class="stat"><div class="label">領先者優勢</div><div class="value" id="stat-gap">—</div></div>
+<div class="stat"><div class="label">完成順位</div><div class="value" id="stat-order">—</div></div>
+<div class="stat"><div class="label">競爭程度</div><div class="value" id="stat-compet">—</div></div>
+</div>
+</div>
+
+<footer>Web Runtime Speed Arena v1.0 | 數據為模擬結果，僅供娛樂參考</footer>
+</div>
+
+<div id="result-overlay">
+<div id="result-box">
+<div class="confetti">🎉🎊🎉</div>
+<h2>競賽結束！</h2>
+<div class="winner-name" id="winner-name"></div>
+<p id="winner-detail"></p>
+<br>
+<button onclick="closeResult()">🏁 再戰一局</button>
+</div>
+</div>
+
+<script>
+// ─── Seeded PRNG (Mulberry32) ───
+function mulberry32(seed){let s=seed|0;return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+// ─── Runtime profiles ───
+const RUNTIMES=[
+  {id:'bun',name:'Bun',color:'#f5c400',emoji:'⚡',profile:{startup:1,io:1.35,cpu:.95,http:1.28,crypto:1.12,custom:1.15}},
+  {id:'node',name:'Node.js',color:'#68a063',emoji:'🟢',profile:{startup:.65,io:.75,cpu:1,http:.82,crypto:.88,custom:.8}},
+  {id:'deno',name:'Deno',color:'#00d2ff',emoji:'🦕',profile:{startup:.72,io:.82,cpu:.92,http:.78,crypto:.92,custom:.9}}
+];
+
+// ─── Benchmark descriptions ───
+const BENCH_DESC={
+  startup:'啟動速度：載入框架與初始化執行環境',
+  io:'I/O 處理：檔案讀寫與串流操作',
+  cpu:'CPU 運算：密集數學計算',
+  http:'HTTP 請求：處理大量並行連線',
+  crypto:'加密解密：AES-256 加解密速度',
+  custom:'自定義場景：混合工作負載'
+};
+
+// ─── State ───
+let mode=1,raceActive=false,raceAnim=null,completedTimes=null;
+const canvas=document.getElementById('race-canvas');
+const ctx=canvas.getContext('2d');
+let W,H,trackH=68;
+
+// ─── Touch support ───
+let touchStartX=0;
+canvas.addEventListener('touchstart',e=>{touchStartX=e.touches[0].clientX},{passive:true});
+canvas.addEventListener('touchend',e=>{
+  const dx=e.changedTouches[0].clientX-touchStartX;
+  if(Math.abs(dx)>50){replayRace()}
+},{passive:true});
+
+// ─── Resize ───
+function resize(){
+  const r=canvas.parentElement.getBoundingClientRect();
+  W=canvas.width=r.width;
+  H=canvas.height=280;
+  trackH=H/3-8;
+}
+window.addEventListener('resize',()=>{resize();if(!raceActive)drawIdle()});
+resize();
+
+// ─── Mode toggle ───
+function setMode(m){
+  mode=m;
+  document.querySelectorAll('.mode-toggle button').forEach(b=>b.classList.remove('active'));
+  document.querySelectorAll('.mode-toggle button')[m===1?0:m===2?1:2].classList.add('active');
+}
+
+// ─── Drawing helpers ───
+function drawBg(){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#08081a');g.addColorStop(1,'#0c0c22');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  // grid
+  ctx.strokeStyle='rgba(124,58,237,.06)';ctx.lineWidth=1;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}
+  for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+}
+
+function drawTrack(y,rt){
+  const x1=10,x2=W-10;
+  // track bg
+  ctx.fillStyle='#0e0e24';
+  roundRect(ctx,x1,y+2,trackH,trackH-4,6);ctx.fill();
+  // finish line
+  const fx=W-30;
+  ctx.fillStyle='rgba(124,58,237,.15)';ctx.fillRect(fx,y,25,trackH-4);
+  ctx.fillStyle='#7c3aed';ctx.font='bold 10px sans-serif';ctx.fillText('FINISH',fx+2,y+14);
+  // runner
+  const prog=rt.progress||0;
+  const rx=x1+8+prog*(trackH-16);
+  ctx.fillStyle=rt.color;
+  ctx.beginPath();ctx.arc(rx,y+trackH/2,10,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 12px sans-serif';ctx.textAlign='center';
+  ctx.fillText(rt.emoji,rx,y+trackH/2+4);ctx.textAlign='start';
+  // name
+  ctx.fillStyle=rt.color;ctx.font='bold 12px sans-serif';
+  ctx.fillText(rt.name,x1+2,y-3);
+  // time
+  ctx.fillStyle='#6a6a9a';ctx.font='10px monospace';
+  ctx.fillText(rt.time,x1+2,y+trackH-5);
+}
+
+function roundRect(c,x,y,w,h,r){
+  c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);
+  c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);c.lineTo(x+r,y+h);
+  c.quadraticCurveTo(x,y+h,x,y+h-r);c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath();
+}
+
+// ─── Idle state ───
+function drawIdle(){
+  drawBg();
+  for(let i=0;i<3;i++){
+    const rt=RUNTIMES[i];
+    const y=10+i*(trackH+6);
+    ctx.fillStyle='rgba('+hexToRgb(rt.color)+',.15)';
+    roundRect(ctx,10,y+2,trackH,trackH-4,6);ctx.fill();
+    ctx.fillStyle=rt.color;ctx.font='bold 11px sans-serif';
+    ctx.fillText(rt.emoji+' '+rt.name,16,y+trackH/2+4);
+  }
+}
+
+function hexToRgb(h){const r=parseInt(h.slice(1,3),16),g=parseInt(h.slice(3,5),16),b=parseInt(h.slice(5,7),16);return r+','+g+','+b}
+
+// ─── Race logic ───
+function computeRace(bench,seed){
+  const rng=mulberry32(seed);
+  const results={};
+  for(const rt of RUNTIMES){
+    const base=1000/(rt.profile[bench]||1);
+    const noise=(rng()-.5)*.3+1;
+    const final=base*noise;
+    results[rt.id]={name:rt.name,color:rt.color,emoji:rt.emoji,time:final,raw:final};
+  }
+  // sort by time (ascending = faster)
+  const sorted=Object.values(results).sort((a,b)=>a.time-b.time);
+  return{results,sorted};
+}
+
+function startRace(){
+  if(raceActive)return;
+  const bench=document.getElementById('benchmark').value;
+  const seed=Math.max(1,Math.min(9999,parseInt(document.getElementById('seed').value)||42));
+  const{results,sorted}=computeRace(bench,seed);
+  completedTimes=sorted;
+  raceActive=true;
+  updateSpeedDisplay(bench);
+  document.getElementById('btn-start').disabled=true;
+  document.getElementById('btn-replay').disabled=false;
+  document.getElementById('stat-gap').textContent='—';
+  document.getElementById('stat-order').textContent='—';
+  document.getElementById('stat-compet').textContent='—';
+
+  // Animate race
+  const duration=3000/mode;
+  const start=performance.now();
+  const runners=RUNTIMES.map(rt=>({id:rt.id,progress:0,done:false,time:0}));
+  // Each runner has a target finish time
+  const targetTimes={};
+  for(const rt of RUNTIMES){
+    // Scale to 0-1 range based on raw time
+    const maxTime=Math.max(...RUNTIMES.map(r=>results[r.id].raw));
+    targetTimes[rt.id]=results[rt.id].raw/maxTime;
+  }
+
+  function animate(now){
+    const elapsed=now-start;
+    const raceProgress=Math.min(elapsed/duration,1);
+    let allDone=true;
+    for(const runner of runners){
+      if(runner.done)continue;
+      const target=targetTimes[runner.id];
+      const rawProgress=Math.min(raceProgress/target,1);
+      runner.progress=rawProgress;
+      // Calculate display time (progressing from 0 to final)
+      runner.time=completedTimes.find(c=>c.name===RUNTIMES.find(r=>r.id===runner.id)?.name)?.time||0;
+      if(rawProgress<1)allDone=false;
+      else runner.done=true;
+    }
+    drawRace(runners,bench);
+    updateLeaderboard(runners,bench);
+    if(raceProgress<1){
+      raceAnim=requestAnimationFrame(animate);
+    }else{
+      finishRace(runners);
+    }
+  }
+  raceAnim=requestAnimationFrame(animate);
+}
+
+function drawRace(runners,bench){
+  drawBg();
+  for(let i=0;i<3;i++){
+    const rt=RUNTIMES[i];
+    const runner=runners.find(r=>r.id===rt.id);
+    const y=10+i*(trackH+6);
+    const x1=10;
+    const trackW=trackH-16;
+    // progress bar background
+    ctx.fillStyle='rgba(255,255,255,.04)';
+    roundRect(ctx,x1+8,y+2,trackW,trackH-4,4);ctx.fill();
+    // progress fill
+    ctx.fillStyle=rt.color+'40';
+    roundRect(ctx,x1+8,y+2,trackW*runner.progress,trackH-4,4);ctx.fill();
+    drawTrack(y,rt);
+  }
+}
+
+function updateSpeedDisplay(bench){
+  document.getElementById('speed-display').textContent='🏁 '+BENCH_DESC[bench]+' — 競賽進行中...';
+}
+
+function updateLeaderboard(runners,bench){
+  const sorted=[...RUNTIMES].map(rt=>{
+    const r=runners.find(run=>run.id===rt.id);
+    return{...rt,progress:r.progress,time:r.done?completedTimes.find(c=>c.name===rt.name)?.time:null,finished:r.done};
+  }).sort((a,b)=>(b.progress-a.progress));
+
+  const lb=document.getElementById('leaderboard');
+  lb.innerHTML=sorted.map((rt,i)=>{
+    const pct=Math.round(rt.progress*100);
+    const barW=rt.progress*100;
+    const isWinner=sorted[0].finished&&i===0;
+    return`<div class="lb-row${isWinner?' winner':''}">
+      <span class="rank">${i+1}</span>
+      <span class="name">${rt.emoji} ${rt.name}</span>
+      <span class="bar-wrap"><span class="bar" style="width:${barW}%;background:${rt.color}"></span></span>
+      <span class="time">${rt.finished?'✓ 完成':pct+'%'}</span>
+    </div>`;
+  }).join('');
+}
+
+function finishRace(runners){
+  raceActive=false;
+  cancelAnimationFrame(raceAnim);
+  const sorted=completedTimes;
+  const winner=sorted[0];
+  const gapMs=sorted[1]?sorted[1].time-winner.time:0;
+  const gapPct=winner.time>0?((gapMs/winner.time)*100).toFixed(1):'—';
+  const order=sorted.map(s=>s.name).join(' > ');
+  const comp=sorted.length===3?(sorted[2].time/sorted[0].time).toFixed(2)+'x':'—';
+
+  document.getElementById('stat-gap').textContent=gapPct+'%';
+  document.getElementById('stat-order').textContent=order;
+  document.getElementById('stat-compet').textContent=comp;
+  document.getElementById('speed-display').textContent='✅ 競賽完成 — '+sorted[0].name+' 獲勝！';
+
+  document.getElementById('winner-name').textContent=winner.emoji+' '+winner.name+' 🥇';
+  document.getElementById('winner-detail').textContent=`領先第二名 ${(gapMs||0).toFixed(0)}%`;
+  document.getElementById('result-overlay').classList.add('show');
+
+  // Particle burst on canvas
+  drawFinishBurst();
+}
+
+function drawFinishBurst(){
+  const particles=[];
+  for(let i=0;i<60;i++){
+    particles.push({
+      x:W/2,y:H/2,
+      vx:(Math.random()-.5)*8,
+      vy:(Math.random()-.5)*8,
+      size:Math.random()*4+2,
+      color:RUNTIMES[Math.floor(Math.random()*3)].color,
+      life:1
+    });
+  }
+  let frame=0;
+  function animate(){
+    drawBg();
+    for(const p of particles){
+      p.x+=p.vx;p.y+=p.vy;p.life-=.015;
+      if(p.life>0){
+        ctx.globalAlpha=p.life;
+        ctx.fillStyle=p.color;
+        ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,Math.PI*2);ctx.fill();
+      }
+    }
+    ctx.globalAlpha=1;
+    frame++;
+    if(frame<80)requestAnimationFrame(animate);
+  }
+  animate();
+}
+
+function replayRace(){
+  document.getElementById('btn-start').disabled=false;
+  document.getElementById('result-overlay').classList.remove('show');
+  if(raceAnim)cancelAnimationFrame(raceAnim);
+  raceActive=false;
+  drawIdle();
+  document.getElementById('leaderboard').innerHTML='';
+  document.getElementById('stat-gap').textContent='—';
+  document.getElementById('stat-order').textContent='—';
+  document.getElementById('stat-compet').textContent='—';
+  document.getElementById('speed-display').textContent='準備就緒 — 選擇參數後按下「開始競速」';
+}
+
+function closeResult(){
+  replayRace();
+}
+
+// ─── Init ───
+drawIdle();
+updateLeaderboard(RUNTIMES.map(r=>({id:r.id,progress:0,done:false,time:0})),null);
+document.getElementById('leaderboard').innerHTML=RUNTIMES.map((rt,i)=>
+  `<div class="lb-row"><span class="rank">${i+1}</span><span class="name">${rt.emoji} ${rt.name}</span><span class="bar-wrap"><span class="bar" style="width:0%;background:${rt.color}"></span></span><span class="time">等待中</span></div>`
+).join('');
+</script>
+</body>
+</html>
